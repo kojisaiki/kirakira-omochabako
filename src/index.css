@@ -238,10 +238,47 @@ button {
   gap: 6px;
 }
 
-.timer-pill {
+.home-top-left {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 4px;
+  left: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.home-fullscreen-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.72);
+  border: 2.5px solid rgba(255, 255, 255, 0.95);
+  color: var(--text-main);
+  box-shadow: 0 4px 12px rgba(120, 70, 140, 0.16);
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.home-fullscreen-btn:hover {
+  background: rgba(255, 255, 255, 0.88);
+  transform: scale(1.04);
+}
+
+.home-fullscreen-btn:active {
+  transform: scale(0.94);
+}
+
+.home-fullscreen-btn:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.timer-pill {
+  white-space: nowrap;
   padding: 6px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.78);

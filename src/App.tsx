@@ -44,6 +44,11 @@ export function App() {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(
     () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
   );
+  const [isDisplayFullscreen, setIsDisplayFullscreen] = useState<boolean>(
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(display-mode: fullscreen)').matches),
+  );
   const canFullscreen =
     typeof document !== 'undefined' &&
     // typeof check: DOM typings claim requestFullscreen always exists, but older iPad Safari lacks it
@@ -97,6 +102,22 @@ export function App() {
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  // Track PWA display-mode fullscreen (e.g. launched as installed fullscreen app)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia?.('(display-mode: fullscreen)');
+    if (!mql) return;
+    const handleChange = () => setIsDisplayFullscreen(mql.matches);
+    handleChange();
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    // Older Safari (< 14) only supports the legacy listener API
+    mql.addListener(handleChange);
+    return () => mql.removeListener(handleChange);
   }, []);
 
   const handleToggleFullscreen = useCallback(() => {
@@ -249,11 +270,43 @@ export function App() {
       {activeToy === null ? (
         <main className="home-screen">
           <header className="home-top-bar">
-            {timerRemainingSec !== null && (
-              <div className="timer-pill" aria-live="polite">
-                🌙 あと {Math.ceil(timerRemainingSec / 60)} ふん
-              </div>
-            )}
+            <div className="home-top-left">
+              {canFullscreen && !isFullscreen && !isDisplayFullscreen && (
+                <button
+                  type="button"
+                  className="home-fullscreen-btn"
+                  aria-label="ぜんがめん にする"
+                  title="ぜんがめん にする"
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.playPop(720);
+                    handleToggleFullscreen();
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="22"
+                    height="22"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 9V6a2 2 0 0 1 2-2h3" />
+                    <path d="M15 4h3a2 2 0 0 1 2 2v3" />
+                    <path d="M20 15v3a2 2 0 0 1-2 2h-3" />
+                    <path d="M9 20H6a2 2 0 0 1-2-2v-3" />
+                  </svg>
+                </button>
+              )}
+              {timerRemainingSec !== null && (
+                <div className="timer-pill" aria-live="polite">
+                  🌙 あと {Math.ceil(timerRemainingSec / 60)} ふん
+                </div>
+              )}
+            </div>
 
             <div className="title-banner-wrap">
               <TiaraSvg className="title-tiara" />
