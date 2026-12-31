@@ -17,10 +17,21 @@ class SoundEngine {
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.volume;
-      this.masterGain.connect(this.ctx.destination);
+      // Gentle limiter so many simultaneous notes never clip harshly.
+      const compressor = this.ctx.createDynamicsCompressor();
+      compressor.threshold.value = -10;
+      compressor.knee.value = 12;
+      compressor.ratio.value = 8;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.12;
+      this.masterGain.connect(compressor);
+      compressor.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    // Covers 'suspended' as well as iOS Safari's 'interrupted' state.
+    if (this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {
+        // resume() can reject (e.g. closed context); nothing more to do.
+      });
     }
     return this.ctx;
   }
@@ -193,8 +204,13 @@ class SoundEngine {
       return { stop: () => {} };
     }
     const now = ctx.currentTime;
+    // voiceGain carries the instrument envelope; releaseGain handles auto-stop and
+    // manual key-release fades without fighting the envelope's scheduled ramps.
     const voiceGain = ctx.createGain();
-    voiceGain.connect(this.masterGain);
+    const releaseGain = ctx.createGain();
+    releaseGain.gain.setValueAtTime(1, now);
+    voiceGain.connect(releaseGain);
+    releaseGain.connect(this.masterGain);
 
     const oscs: OscillatorNode[] = [];
     let naturalDecay = 1.4;
@@ -292,40 +308,60 @@ class SoundEngine {
       });
     }
 
+    const endSec =
+      autoStopSec && autoStopSec > 0 ? Math.min(autoStopSec, naturalDecay) : naturalDecay;
+    const stopAt = now + endSec + 0.05;
+
+    // Auto-stop earlier than the natural decay: fade out smoothly so there is no click.
+    if (endSec < naturalDecay) {
+      const fade = Math.min(0.08, Math.max(0.01, endSec * 0.5));
+      const fadeStart = Math.max(now, now + endSec - fade);
+      releaseGain.gain.setValueAtTime(1, fadeStart);
+      releaseGain.gain.linearRampToValueAtTime(0, now + endSec + 0.02);
+    }
+
+    // Schedule oscillator stops on the audio clock (not window timers).
+    oscs.forEach((o) => {
+      try {
+        o.stop(stopAt);
+      } catch {
+        // ignore
+      }
+    });
+    if (oscs.length > 0) {
+      oscs[oscs.length - 1].onended = () => {
+        try {
+          voiceGain.disconnect();
+          releaseGain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+    }
+
     let stopped = false;
     const stop = () => {
       if (stopped || !this.ctx) return;
       stopped = true;
       const t = this.ctx.currentTime;
+      if (t >= stopAt) return; // already finished on its own
       try {
-        voiceGain.gain.cancelScheduledValues(t);
-        voiceGain.gain.setValueAtTime(Math.max(0.001, voiceGain.gain.value), t);
-        voiceGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-        oscs.forEach((o) => {
-          try {
-            o.stop(t + 0.16);
-          } catch {
-            // already stopped
-          }
-        });
+        const g = releaseGain.gain;
+        const current = Math.max(0.0001, g.value);
+        g.cancelScheduledValues(t);
+        g.setValueAtTime(current, t);
+        g.exponentialRampToValueAtTime(0.0001, t + 0.14);
       } catch {
         // ignore
       }
+      oscs.forEach((o) => {
+        try {
+          o.stop(t + 0.16);
+        } catch {
+          // already stopped
+        }
+      });
     };
-
-    const endSec = autoStopSec ? Math.min(autoStopSec, naturalDecay) : naturalDecay;
-    window.setTimeout(() => {
-      if (!stopped) {
-        oscs.forEach((o) => {
-          try {
-            o.stop();
-          } catch {
-            // ignore
-          }
-        });
-        stopped = true;
-      }
-    }, (endSec + 0.2) * 1000);
 
     return { stop };
   }

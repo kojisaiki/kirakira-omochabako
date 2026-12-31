@@ -28,10 +28,95 @@
 
 .instrument-medals {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: clamp(10px, 2.2vw, 26px);
+}
+
+.piano-princess-wrap {
+  position: relative;
+  width: clamp(64px, 7.6vw, 76px);
+  height: clamp(64px, 7.6vw, 76px);
+  flex-shrink: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.piano-princess-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: clamp(40px, 5vw, 52px);
+  filter: drop-shadow(0 3px 5px rgba(175, 80, 155, 0.22));
+}
+
+.piano-princess-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  transform-origin: 50% 85%;
+  filter: drop-shadow(0 3px 5px rgba(175, 80, 155, 0.22));
+}
+
+.is-idle .piano-princess-img {
+  animation: pianoPrincessBreathe 2.6s ease-in-out infinite;
+}
+
+.is-jumping .piano-princess-img {
+  animation: pianoPrincessJump 0.48s ease-in-out infinite;
+}
+
+.is-celebrating .piano-princess-img {
+  filter: drop-shadow(0 0 5px #fff1a6) drop-shadow(0 3px 8px #ff91cb);
+  animation: pianoPrincessCelebrate 0.85s ease-in-out infinite;
+}
+
+.piano-princess-wrap.is-celebrating::before,
+.piano-princess-wrap.is-celebrating::after {
+  content: '✦';
+  position: absolute;
+  z-index: 1;
+  top: 12%;
+  left: 0;
+  color: #ffe066;
+  font-size: 18px;
+  text-shadow: 0 0 5px #fff, 0 0 9px #ffa9d9;
+  animation: pianoPrincessTwinkle 1s ease-in-out infinite alternate;
+}
+
+.piano-princess-wrap.is-celebrating::after {
+  top: 48%;
+  left: auto;
+  right: 0;
+  color: #ffa9d9;
+  animation-delay: -0.5s;
+}
+
+@keyframes pianoPrincessBreathe {
+  0%, 100% { transform: translateY(1px) scale(0.98); }
+  50% { transform: translateY(-2px) scale(1); }
+}
+
+@keyframes pianoPrincessJump {
+  0%, 100% { transform: translateY(1px) scale(1, 0.96); }
+  50% { transform: translateY(-4px) rotate(4deg) scale(0.98, 1.02); }
+}
+
+@keyframes pianoPrincessCelebrate {
+  0%, 100% { transform: translateY(0) rotate(-5deg) scale(0.97); }
+  50% { transform: translateY(-4px) rotate(5deg) scale(1); }
+}
+
+@keyframes pianoPrincessTwinkle {
+  from { opacity: 0.35; transform: scale(0.6) rotate(-15deg); }
+  to { opacity: 1; transform: scale(1.1) rotate(15deg); }
 }
 
 .instrument-btn {
@@ -192,6 +277,40 @@
   font-weight: 900;
   animation: noteRise 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   text-shadow: 0 0 10px rgba(255, 255, 255, 0.95);
+}
+
+.floating-note-celebration {
+  font-size: clamp(27px, 3.8vw, 46px);
+  filter: drop-shadow(0 0 5px rgba(255, 209, 102, 0.7));
+  animation: pianoCelebrationRise 2.3s ease-out forwards;
+}
+
+@keyframes pianoCelebrationRise {
+  0% { opacity: 0; transform: translate(-50%, 15px) scale(0.35) rotate(-20deg); }
+  15% { opacity: 1; }
+  55% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--drift)), -220px) scale(1.3) rotate(30deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .piano-princess-wrap .piano-princess-img,
+  .piano-princess-wrap.is-celebrating::before,
+  .piano-princess-wrap.is-celebrating::after {
+    animation: none;
+  }
+
+  .floating-note {
+    animation: noteFadeOut 1s ease-out forwards;
+  }
+
+  .floating-note-celebration {
+    animation: noteFadeOut 2.3s ease-out forwards;
+  }
+}
+
+@keyframes noteFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 @keyframes noteRise {

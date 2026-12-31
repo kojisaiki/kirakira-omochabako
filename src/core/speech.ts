@@ -3,6 +3,15 @@ import { soundEngine } from './audio';
 class SpeechEngine {
   private jaVoice: SpeechSynthesisVoice | null = null;
   private initialized = false;
+  private generationId = 0;
+  private activeTimeoutId: number | null = null;
+
+  private clearActiveTimeout(): void {
+    if (this.activeTimeoutId !== null) {
+      window.clearTimeout(this.activeTimeoutId);
+      this.activeTimeoutId = null;
+    }
+  }
 
   private loadVoices(): void {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -45,6 +54,8 @@ class SpeechEngine {
   }
 
   public stop(): void {
+    ++this.generationId;
+    this.clearActiveTimeout();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -80,6 +91,7 @@ class SpeechEngine {
     callbacks?: { onStart?: () => void; onEnd?: () => void }
   ): void {
     if (!word.trim()) {
+      this.stop();
       callbacks?.onEnd?.();
       return;
     }
@@ -91,9 +103,15 @@ class SpeechEngine {
     });
     if (!started) {
       // Fallback chime if TTS unavailable
+      const gen = this.generationId;
       callbacks?.onStart?.();
+      if (gen !== this.generationId) return;
       soundEngine.playSparkle();
-      window.setTimeout(() => callbacks?.onEnd?.(), 500);
+      this.activeTimeoutId = window.setTimeout(() => {
+        if (gen !== this.generationId) return;
+        this.clearActiveTimeout();
+        callbacks?.onEnd?.();
+      }, 500);
     }
   }
 
@@ -106,13 +124,31 @@ class SpeechEngine {
       onEnd?: () => void;
     }
   ): boolean {
+    const gen = ++this.generationId;
+    this.clearActiveTimeout();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    if (soundEngine.getVolume() <= 0) {
+      opts.onStart?.();
+      if (gen !== this.generationId) return true;
+      this.activeTimeoutId = window.setTimeout(() => {
+        if (gen !== this.generationId) return;
+        this.clearActiveTimeout();
+        opts.onEnd?.();
+      }, 220);
+      return true;
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return false;
     }
     if (!this.initialized) this.loadVoices();
 
     try {
-      window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'ja-JP';
       if (this.jaVoice) {
@@ -120,25 +156,30 @@ class SpeechEngine {
       }
       utter.rate = opts.rate;
       utter.pitch = opts.pitch;
-      utter.volume = Math.max(0.1, soundEngine.getVolume());
+      utter.volume = Math.min(1, soundEngine.getVolume());
 
       let finished = false;
       const done = () => {
+        if (gen !== this.generationId) return;
         if (finished) return;
         finished = true;
+        this.clearActiveTimeout();
         opts.onEnd?.();
       };
 
-      utter.onstart = () => opts.onStart?.();
+      utter.onstart = () => {
+        if (gen !== this.generationId || finished) return;
+        opts.onStart?.();
+      };
       utter.onend = done;
       utter.onerror = done;
 
-      window.speechSynthesis.speak(utter);
-
       // Safety timeout in case Chromium fails to fire onend
-      window.setTimeout(done, Math.max(2500, text.length * 420));
+      this.activeTimeoutId = window.setTimeout(done, Math.max(2500, text.length * 420));
+      window.speechSynthesis.speak(utter);
       return true;
     } catch {
+      this.clearActiveTimeout();
       return false;
     }
   }

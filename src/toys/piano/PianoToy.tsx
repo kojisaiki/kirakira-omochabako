@@ -17,6 +17,8 @@ interface FloatingNoteFx {
   symbol: string;
   color: string;
   drift: number;
+  bottomPercent?: number;
+  celebration?: boolean;
 }
 
 const INSTRUMENTS: Array<{ id: PianoInstrument; label: string; emoji: string }> = [
@@ -43,6 +45,7 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
   const [isPlayingBack, setIsPlayingBack] = useState(false);
   const [isDemoPlaying, setIsDemoPlaying] = useState(false);
   const [floatingFx, setFloatingFx] = useState<FloatingNoteFx[]>([]);
+  const [princessImgError, setPrincessImgError] = useState(false);
 
   const instrumentRef = useRef<PianoInstrument>(instrument);
   const isRecordingRef = useRef(false);
@@ -52,7 +55,63 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
   );
   const keyboardVoicesRef = useRef<Map<string, NoteVoice>>(new Map());
   const playbackTimersRef = useRef<number[]>([]);
-  const keysAreaRef = useRef<HTMLDivElement>(null);
+  const playbackVoicesRef = useRef<Set<NoteVoice>>(new Set());
+  const fxTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    ['./sprites/princess-idle.png', './sprites/princess-jump.png', './sprites/princess-happy.png'].forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }, []);
+
+  const scheduleFx = useCallback((callback: () => void, delay: number) => {
+    const timer = window.setTimeout(() => {
+      fxTimersRef.current.delete(timer);
+      callback();
+    }, delay);
+    fxTimersRef.current.add(timer);
+    return timer;
+  }, []);
+
+  useEffect(() => () => {
+    fxTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    fxTimersRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    if (!songCleared) {
+      setFloatingFx((prev) => prev.filter((fx) => !fx.celebration));
+      return;
+    }
+    const timers: number[] = [];
+    const symbols = ['♪', '♫', '★', '✦', '♥', '✨'];
+    const colors = ['#ff84c3', '#ffd166', '#c4a1ff', '#7be4df', '#ffa9b8', '#fff1a6'];
+    for (let wave = 0; wave < 3; wave++) {
+      timers.push(scheduleFx(() => {
+        const batch: FloatingNoteFx[] = Array.from({ length: 18 }, (_, index) => ({
+          id: fxSeq++,
+          xPercent: 8 + (index / 17) * 84,
+          bottomPercent: 26 + Math.random() * 28,
+          symbol: symbols[(index + wave) % symbols.length],
+          color: colors[(index + wave * 2) % colors.length],
+          drift: (Math.random() - 0.5) * 120,
+          celebration: true,
+        }));
+        setFloatingFx((prev) => [...prev, ...batch]);
+        timers.push(scheduleFx(() => {
+          const ids = new Set(batch.map((fx) => fx.id));
+          setFloatingFx((prev) => prev.filter((fx) => !ids.has(fx.id)));
+        }, 2400));
+      }, wave * 380));
+    }
+    return () => {
+      timers.forEach((timer) => {
+        window.clearTimeout(timer);
+        fxTimersRef.current.delete(timer);
+      });
+    };
+  }, [songCleared, scheduleFx]);
 
   useEffect(() => {
     instrumentRef.current = instrument;
@@ -65,6 +124,8 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
   const stopAllPlayback = useCallback(() => {
     playbackTimersRef.current.forEach((id) => clearTimeout(id));
     playbackTimersRef.current = [];
+    playbackVoicesRef.current.forEach((voice) => voice.stop());
+    playbackVoicesRef.current.clear();
     setIsPlayingBack(false);
     setIsDemoPlaying(false);
     setPressedIds(new Set());
@@ -109,12 +170,16 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       color: keyDef.labelColor,
       drift: (Math.random() - 0.5) * 60,
     }));
-    setFloatingFx((prev) => [...prev.slice(-18), ...batch]);
-    window.setTimeout(() => {
+    setFloatingFx((prev) => [
+      ...prev.filter((fx) => fx.celebration),
+      ...prev.filter((fx) => !fx.celebration).slice(-18),
+      ...batch,
+    ]);
+    scheduleFx(() => {
       const ids = new Set(batch.map((b) => b.id));
       setFloatingFx((prev) => prev.filter((item) => !ids.has(item.id)));
     }, 1050);
-  }, []);
+  }, [scheduleFx]);
 
   const advanceGuideIfMatched = useCallback(
     (noteId: string) => {
@@ -125,7 +190,7 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
         if (nextStep >= selectedSong.notes.length) {
           setGuideStep(nextStep);
           setSongCleared(true);
-          window.setTimeout(() => {
+          scheduleFx(() => {
             soundEngine.playFanfare();
           }, 260);
         } else {
@@ -133,7 +198,7 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
         }
       }
     },
-    [selectedSong, songCleared, isDemoPlaying, isPlayingBack, guideStep]
+    [selectedSong, songCleared, isDemoPlaying, isPlayingBack, guideStep, scheduleFx]
   );
 
   const pressKey = useCallback(
@@ -182,6 +247,22 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
     ]);
   }, []);
 
+  useEffect(() => {
+    const handleBlur = () => {
+      stopAllPlayback();
+      for (const entry of pointerNotesRef.current.values()) {
+        entry.voice.stop();
+        recordFinishedNote(entry.noteId, entry.startMs);
+      }
+      pointerNotesRef.current.clear();
+      keyboardVoicesRef.current.forEach((voice) => voice.stop());
+      keyboardVoicesRef.current.clear();
+      setPressedIds(new Set());
+    };
+    window.addEventListener('blur', handleBlur);
+    return () => window.removeEventListener('blur', handleBlur);
+  }, [recordFinishedNote, stopAllPlayback]);
+
   const getNoteAtPoint = (clientX: number, clientY: number): string | null => {
     const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
     if (!el) return null;
@@ -191,6 +272,11 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
 
   const handleKeysPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     if (isDemoPlaying || isPlayingBack) {
       stopAllPlayback();
     }
@@ -295,11 +381,13 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       const startDelay = Math.max(0, ev.timeMs - minOffset);
       const endDelay = startDelay + Math.max(180, ev.durationMs);
       maxEnd = Math.max(maxEnd, endDelay);
+      let voice: NoteVoice | null = null;
 
       const t1 = window.setTimeout(() => {
         const def = KEY_BY_ID[ev.noteId];
         if (!def) return;
-        soundEngine.playPianoNote(def.freq, ev.instrument, ev.durationMs / 1000 + 0.15);
+        voice = soundEngine.playPianoNote(def.freq, ev.instrument, ev.durationMs / 1000 + 0.15);
+        playbackVoicesRef.current.add(voice);
         setPressedIds((prev) => {
           const next = new Set(prev);
           next.add(ev.noteId);
@@ -309,6 +397,10 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       }, startDelay);
 
       const t2 = window.setTimeout(() => {
+        if (voice) {
+          voice.stop();
+          playbackVoicesRef.current.delete(voice);
+        }
         setPressedIds((prev) => {
           const next = new Set(prev);
           next.delete(ev.noteId);
@@ -343,11 +435,13 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       const durMs = n.beats * beatMs;
       const startAt = cursorMs;
       const endAt = startAt + durMs * 0.85;
+      let voice: NoteVoice | null = null;
 
       const t1 = window.setTimeout(() => {
         const def = KEY_BY_ID[n.noteId];
         if (!def) return;
-        soundEngine.playPianoNote(def.freq, instrumentRef.current, durMs / 1000);
+        voice = soundEngine.playPianoNote(def.freq, instrumentRef.current, durMs / 1000);
+        playbackVoicesRef.current.add(voice);
         setPressedIds((prev) => {
           const next = new Set(prev);
           next.add(n.noteId);
@@ -357,6 +451,10 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       }, startAt);
 
       const t2 = window.setTimeout(() => {
+        if (voice) {
+          voice.stop();
+          playbackVoicesRef.current.delete(voice);
+        }
         setPressedIds((prev) => {
           const next = new Set(prev);
           next.delete(n.noteId);
@@ -408,11 +506,11 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
         {floatingFx.map((fx) => (
           <span
             key={fx.id}
-            className="floating-note"
+            className={`floating-note${fx.celebration ? ' floating-note-celebration' : ''}`}
             style={
               {
                 left: `${fx.xPercent}%`,
-                bottom: '44%',
+                bottom: `${fx.bottomPercent ?? 44}%`,
                 color: fx.color,
                 '--drift': `${fx.drift}px`,
               } as React.CSSProperties
@@ -426,7 +524,10 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       {/* Upper Stage & Controls */}
       <div className="piano-stage">
         <div className="piano-top-row">
-          <HomeButton onClick={onRequestExit} />
+          <HomeButton onClick={() => {
+            stopAllPlayback();
+            onRequestExit();
+          }} />
 
           <div className="instrument-medals" role="radiogroup" aria-label="おんしょく">
             {INSTRUMENTS.map((inst) => (
@@ -447,7 +548,18 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
             ))}
           </div>
 
-          <div style={{ width: 52, flexShrink: 0 }} aria-hidden="true" />
+          <div
+            className={`piano-princess-wrap ${songCleared ? 'is-celebrating' : pressedIds.size > 0 ? 'is-jumping' : 'is-idle'}`}
+            aria-hidden="true"
+          >
+            {princessImgError ? <span className="piano-princess-fallback">👑</span> : <img
+              className="piano-princess-img"
+              src={songCleared ? './sprites/princess-happy.png' : pressedIds.size > 0 ? './sprites/princess-jump.png' : './sprites/princess-idle.png'}
+              alt=""
+              draggable={false}
+              onError={() => setPrincessImgError(true)}
+            />}
+          </div>
         </div>
 
         <div className="piano-sub-row">
@@ -551,12 +663,12 @@ export function PianoToy({ recordings, onSaveRecordings, onRequestExit }: PianoT
       {/* Piano Keyboard */}
       <div className="piano-deck">
         <div
-          ref={keysAreaRef}
           className="piano-keys-area"
           onPointerDown={handleKeysPointerDown}
           onPointerMove={handleKeysPointerMove}
           onPointerUp={handleKeysPointerEnd}
           onPointerCancel={handleKeysPointerEnd}
+          onLostPointerCapture={handleKeysPointerEnd}
         >
           <div className="white-keys-row">
             {WHITE_KEYS.map((k) => {

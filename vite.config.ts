@@ -8,7 +8,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons/icon.svg', 'icons/pwa-192x192.png', 'icons/pwa-512x512.png', 'icons/apple-touch-icon.png'],
+      // workbox.globPatterns precaches all public/ assets, including icons and princess
+      // sprites; keep includeAssets empty to avoid duplicate entries in dist/sw.js.
+      includeAssets: [],
       manifest: {
         name: 'きらきら おもちゃばこ',
         short_name: 'おもちゃばこ',

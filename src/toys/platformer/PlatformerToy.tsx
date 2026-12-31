@@ -69,6 +69,17 @@ const JUMP_VELOCITY = -565;
 const DOUBLE_JUMP_VELOCITY = -515;
 const TRAMPOLINE_VELOCITY = -790;
 
+// ComfyUI chibi princess sprites (relative paths for GitHub Pages subpath hosting)
+type PrincessSpriteKey = 'idle' | 'jump' | 'happy';
+const PRINCESS_SPRITE_SRCS: Record<PrincessSpriteKey, string> = {
+  idle: './sprites/princess-idle.png',
+  jump: './sprites/princess-jump.png',
+  happy: './sprites/princess-happy.png',
+};
+const SPRITE_SIZE = 92;
+// Transparent padding below her feet in the source art; nudges her down so she rests on platforms.
+const SPRITE_FOOT_OFFSET = 5;
+
 function createGameState(stage: StageDef): GameState {
   return {
     stage,
@@ -172,6 +183,39 @@ export function PlatformerToy({
   const movePointersRef = useRef<Map<number, 'left' | 'right'>>(new Map());
   const themeRef = useRef(THEMES[themeId] ?? THEMES.princess);
   const onStageClearRef = useRef(onStageClear);
+  const spritesRef = useRef<Partial<Record<PrincessSpriteKey, HTMLImageElement>>>({});
+  const clearModalTimerRef = useRef<number | null>(null);
+  const [clearSpriteFailed, setClearSpriteFailed] = useState(false);
+
+  // Preload princess sprites; a slot is only filled once its image has decoded successfully.
+  useEffect(() => {
+    let cancelled = false;
+    const images: HTMLImageElement[] = [];
+    (Object.keys(PRINCESS_SPRITE_SRCS) as PrincessSpriteKey[]).forEach((key) => {
+      const img = new Image();
+      img.decoding = 'async';
+      const commit = () => {
+        if (!cancelled && img.complete && img.naturalWidth > 0) {
+          spritesRef.current[key] = img;
+        }
+      };
+      img.onload = commit;
+      img.onerror = () => {
+        // Leave the slot empty so the geometric fallback keeps drawing.
+      };
+      img.src = PRINCESS_SPRITE_SRCS[key];
+      images.push(img);
+      if (img.complete) commit();
+    });
+    return () => {
+      cancelled = true;
+      for (const img of images) {
+        img.onload = null;
+        img.onerror = null;
+      }
+      spritesRef.current = {};
+    };
+  }, []);
 
   useEffect(() => {
     themeRef.current = THEMES[themeId] ?? THEMES.princess;
@@ -181,17 +225,41 @@ export function PlatformerToy({
     onStageClearRef.current = onStageClear;
   }, [onStageClear]);
 
-  const startStage = useCallback((idx: number) => {
-    const stage = STAGES[idx] ?? STAGES[0];
-    setStageIndex(idx);
-    stateRef.current = createGameState(stage);
-    setGemCount(0);
-    setClearInfo(null);
-    setShowStageModal(false);
+  const clearInputs = useCallback(() => {
     inputRef.current = { left: false, right: false };
     movePointersRef.current.clear();
     setPressedVisual({ left: false, right: false, jump: false });
   }, []);
+
+  const clearModalTimer = useCallback(() => {
+    if (clearModalTimerRef.current !== null) {
+      window.clearTimeout(clearModalTimerRef.current);
+      clearModalTimerRef.current = null;
+    }
+  }, []);
+
+  // Cancel any pending stage-clear modal timer on unmount.
+  useEffect(() => clearModalTimer, [clearModalTimer]);
+
+  const startStage = useCallback(
+    (idx: number) => {
+      const stage = STAGES[idx] ?? STAGES[0];
+      clearModalTimer();
+      setStageIndex(idx);
+      stateRef.current = createGameState(stage);
+      setGemCount(0);
+      setClearInfo(null);
+      setShowStageModal(false);
+      clearInputs();
+    },
+    [clearInputs, clearModalTimer]
+  );
+
+  // Release any held movement whenever a modal opens so input can never get stuck.
+  const modalOpen = showStageModal || clearInfo !== null;
+  useEffect(() => {
+    if (modalOpen) clearInputs();
+  }, [modalOpen, clearInputs]);
 
   const triggerJump = useCallback(() => {
     soundEngine.unlock();
@@ -217,6 +285,15 @@ export function PlatformerToy({
     const rel = clientX - rect.left;
     if (rel < -30 || rel > rect.width + 30) return null;
     return rel < rect.width / 2 ? 'left' : 'right';
+  };
+
+  // For a pointer already held/captured by the D-pad: never drop it while dragging,
+  // just clamp to whichever side of the D-pad's horizontal center it is on.
+  const resolveHeldDpadDir = (clientX: number): 'left' | 'right' | null => {
+    const el = dpadRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return clientX - rect.left < rect.width / 2 ? 'left' : 'right';
   };
 
   // Keyboard support for desktop preview & testing
@@ -245,13 +322,16 @@ export function PlatformerToy({
         setPressedVisual((p) => ({ ...p, jump: false }));
       }
     };
+    const blur = () => clearInputs();
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
     };
-  }, [triggerJump]);
+  }, [triggerJump, clearInputs]);
 
   // Main requestAnimationFrame loop
   useEffect(() => {
@@ -297,6 +377,11 @@ export function PlatformerToy({
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cw = canvas.clientWidth;
       const ch = canvas.clientHeight;
+      // Hidden / not-yet-laid-out canvas: skip so scale & camera never become 0/Infinity/NaN.
+      if (cw <= 0 || ch <= 0) {
+        rafId = requestAnimationFrame(step);
+        return;
+      }
       if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
         canvas.width = Math.floor(cw * dpr);
         canvas.height = Math.floor(ch * dpr);
@@ -400,15 +485,22 @@ export function PlatformerToy({
           if (g.px > g.stage.width - PLAYER_W - 12) g.px = g.stage.width - PLAYER_W - 12;
 
           // Platform collisions (one-way friendly for clouds & solid ground top)
+          const wasOnGround = g.onGround;
           g.onGround = false;
           for (const plat of g.platforms) {
             const withinX = g.px + PLAYER_W - 8 > plat.curX && g.px + 8 < plat.curX + plat.w;
-            if (
-              withinX &&
-              g.vy >= 0 &&
+            // Never snap while jumping upward.
+            if (!withinX || g.vy < 0) continue;
+            const normalLanding =
+              prevBottom <= plat.prevY + 14 && g.py + PLAYER_H >= plat.curY;
+            // Keep riding a descending platform even if it drops slightly faster than gravity.
+            const ridingDown =
+              wasOnGround &&
+              plat.curY > plat.prevY &&
+              prevBottom >= plat.prevY - 4 &&
               prevBottom <= plat.prevY + 14 &&
-              g.py + PLAYER_H >= plat.curY
-            ) {
+              g.py + PLAYER_H <= plat.curY + 16;
+            if (normalLanding || ridingDown) {
               g.py = plat.curY - PLAYER_H;
               g.vy = 0;
               g.onGround = true;
@@ -427,7 +519,8 @@ export function PlatformerToy({
             if (
               withinX &&
               g.vy >= 0 &&
-              prevBottom <= tramp.y + 18 &&
+              // Generous so walking straight into a trampoline still bounces.
+              prevBottom <= tramp.y + 26 &&
               g.py + PLAYER_H >= tramp.y
             ) {
               g.py = tramp.y - PLAYER_H;
@@ -473,7 +566,11 @@ export function PlatformerToy({
             spawnBurst(g, g.stage.goalX + 75, g.stage.goalY - 120, 26, ['#ffe66d', '#ff77be', '#c4b5fd', '#7dd3fc'], 280);
             spawnBurst(g, g.stage.goalX + 30, g.stage.goalY - 170, 22, ['#ff9ad5', '#fff280', '#ffffff'], 250);
             onStageClearRef.current(g.stage.id, g.collectedGems.size, g.stage.gems.length);
-            window.setTimeout(() => {
+            if (clearModalTimerRef.current !== null) {
+              window.clearTimeout(clearModalTimerRef.current);
+            }
+            clearModalTimerRef.current = window.setTimeout(() => {
+              clearModalTimerRef.current = null;
               setClearInfo({
                 gems: g.collectedGems.size,
                 total: g.stage.gems.length,
@@ -756,143 +853,239 @@ export function PlatformerToy({
       {
         const cx = g.px + PLAYER_W / 2;
         const bottomY = g.py + PLAYER_H;
-        const hop = g.onGround && Math.abs(g.vx) > 20 ? Math.abs(Math.sin(g.walkPhase)) * 5 : 0;
+        const moving = g.onGround && Math.abs(g.vx) > 20;
+        const sprites = spritesRef.current;
+        const sprite = g.cleared ? sprites.happy : !g.onGround ? sprites.jump : sprites.idle;
 
-        ctx.save();
-        ctx.translate(cx, bottomY - hop);
-        ctx.scale(g.facing, 1);
+        if (sprite) {
+          let lift = 0;
+          let sx = 1;
+          let sy = 1;
+          let rot = 0;
+          let flip: 1 | -1 = g.facing;
 
-        // Soft shadow on ground
-        if (g.onGround) {
-          ctx.fillStyle = 'rgba(130, 55, 110, 0.18)';
+          if (g.cleared) {
+            // Cheerful celebratory bounce with festive squash on landing & stretch at the top
+            const bounce = Math.abs(Math.sin(g.time * 7.5));
+            lift = bounce * 14;
+            const contact = Math.pow(1 - bounce, 3);
+            sx = 1 + contact * 0.1 - bounce * 0.03;
+            sy = 1 - contact * 0.09 + bounce * 0.05;
+            rot = Math.sin(g.time * 3.75) * 0.05;
+            flip = 1;
+          } else if (!g.onGround) {
+            // Dynamic tilt: lean back while rising, forward while falling
+            const v = Math.max(-1, Math.min(1, g.vy / -JUMP_VELOCITY));
+            rot = v * 0.16;
+            const stretch = Math.min(1, Math.abs(g.vy) / -JUMP_VELOCITY);
+            sy = 1 + stretch * 0.06;
+            sx = 1 - stretch * 0.04;
+          } else if (moving) {
+            // Walking bob with squash on each footfall
+            const step = Math.abs(Math.sin(g.walkPhase));
+            lift = step * 5;
+            sx = 1 + (1 - step) * 0.05 - step * 0.02;
+            sy = 1 - (1 - step) * 0.06 + step * 0.03;
+            rot = Math.sin(g.walkPhase) * 0.035;
+          } else {
+            // Gentle idle breathing
+            const breath = Math.sin(g.time * 2.4);
+            sy = 1 + breath * 0.018;
+            sx = 1 - breath * 0.012;
+          }
+
+          ctx.save();
+          ctx.translate(cx, bottomY);
+
+          // Soft shadow on ground (stays on the floor, shrinks as she lifts)
+          if (g.onGround) {
+            const shrink = 1 - Math.min(lift, 14) / 40;
+            ctx.fillStyle = 'rgba(130, 55, 110, 0.2)';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 24 * shrink, 6 * shrink, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.translate(0, -lift);
+          ctx.scale(flip, 1);
+          // Rotate around her middle, squash/stretch anchored at her feet
+          ctx.translate(0, -SPRITE_SIZE / 2);
+          ctx.rotate(rot);
+          ctx.translate(0, SPRITE_SIZE / 2);
+          ctx.scale(sx, sy);
+
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.shadowColor = 'rgba(120, 40, 100, 0.22)';
+          ctx.shadowBlur = 6;
+          ctx.shadowOffsetY = 2;
+          ctx.drawImage(
+            sprite,
+            -SPRITE_SIZE / 2,
+            -SPRITE_SIZE + SPRITE_FOOT_OFFSET,
+            SPRITE_SIZE,
+            SPRITE_SIZE
+          );
+          ctx.shadowColor = 'transparent';
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+
+          // Rescue magic bubble overlay
+          if (g.bubbleTimer > 0) {
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.38)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(0, -44, 52, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.beginPath();
+            ctx.ellipse(-20, -72, 9, 5, -0.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.restore();
+        } else {
+          // Fallback: original geometric princess (sprite not loaded yet / failed)
+          const hop = moving ? Math.abs(Math.sin(g.walkPhase)) * 5 : 0;
+
+          ctx.save();
+          ctx.translate(cx, bottomY - hop);
+          ctx.scale(g.facing, 1);
+
+          // Soft shadow on ground
+          if (g.onGround) {
+            ctx.fillStyle = 'rgba(130, 55, 110, 0.18)';
+            ctx.beginPath();
+            ctx.ellipse(0, hop, 20, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Hair back
+          ctx.fillStyle = '#f6c453';
+          ctx.strokeStyle = '#a86018';
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.ellipse(0, hop, 20, 5, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Hair back
-        ctx.fillStyle = '#f6c453';
-        ctx.strokeStyle = '#a86018';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.ellipse(-2, -40, 21, 19, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Shoes
-        const legSwing = g.onGround ? Math.sin(g.walkPhase) * 6 : 5;
-        ctx.fillStyle = gc.dressMain;
-        ctx.beginPath();
-        ctx.ellipse(-7 + legSwing, -3, 6.5, 4, 0, 0, Math.PI * 2);
-        ctx.ellipse(7 - legSwing, -3, 6.5, 4, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Dress
-        const dressFlare = g.onGround ? 0 : 5;
-        ctx.fillStyle = gc.dressMain;
-        ctx.strokeStyle = '#a82c6e';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-10, -28);
-        ctx.lineTo(10, -28);
-        ctx.lineTo(22 + dressFlare, -5);
-        ctx.quadraticCurveTo(0, 1, -22 - dressFlare, -5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Dress frill highlight
-        ctx.fillStyle = gc.dressLight;
-        ctx.beginPath();
-        ctx.moveTo(-13, -16);
-        ctx.quadraticCurveTo(0, -11, 13, -16);
-        ctx.lineTo(19 + dressFlare * 0.7, -6);
-        ctx.quadraticCurveTo(0, -1, -19 - dressFlare * 0.7, -6);
-        ctx.closePath();
-        ctx.fill();
-
-        // Arms
-        ctx.strokeStyle = '#ffe2c9';
-        ctx.lineWidth = 6.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-10, -24);
-        ctx.lineTo(-20, g.onGround ? -17 : -32);
-        ctx.moveTo(10, -24);
-        ctx.lineTo(21, g.onGround ? -20 : -35);
-        ctx.stroke();
-
-        // Head
-        ctx.fillStyle = '#ffe6d2';
-        ctx.strokeStyle = '#a86018';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(0, -42, 16.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Bangs
-        ctx.fillStyle = '#ffd166';
-        ctx.beginPath();
-        ctx.arc(0, -44, 16.5, Math.PI * 1.05, Math.PI * 1.95);
-        ctx.quadraticCurveTo(8, -46, 0, -43);
-        ctx.quadraticCurveTo(-8, -46, -16, -44);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Eyes & smile
-        ctx.fillStyle = '#5c2d4a';
-        ctx.beginPath();
-        ctx.arc(-4.5, -39, 2.7, 0, Math.PI * 2);
-        ctx.arc(6.5, -39, 2.7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(-5.3, -40, 1.1, 0, Math.PI * 2);
-        ctx.arc(5.7, -40, 1.1, 0, Math.PI * 2);
-        ctx.fill();
-        // Cheeks
-        ctx.fillStyle = 'rgba(255, 130, 175, 0.65)';
-        ctx.beginPath();
-        ctx.ellipse(-9, -35, 3, 1.8, 0, 0, Math.PI * 2);
-        ctx.ellipse(10, -35, 3, 1.8, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Smile
-        ctx.strokeStyle = '#c23b68';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(1.5, -35.5, 3.8, 0.15, Math.PI - 0.15);
-        ctx.stroke();
-
-        // Tiara
-        ctx.fillStyle = '#ffe066';
-        ctx.strokeStyle = '#d97706';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(-10, -56);
-        ctx.lineTo(-7, -65);
-        ctx.lineTo(-2, -60);
-        ctx.lineTo(0, -68);
-        ctx.lineTo(2, -60);
-        ctx.lineTo(7, -65);
-        ctx.lineTo(10, -56);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        // Rescue magic bubble overlay
-        if (g.bubbleTimer > 0) {
-          ctx.fillStyle = 'rgba(186, 230, 253, 0.38)';
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.arc(0, -30, 42, 0, Math.PI * 2);
+          ctx.ellipse(-2, -40, 21, 19, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        }
 
-        ctx.restore();
+          // Shoes
+          const legSwing = g.onGround ? Math.sin(g.walkPhase) * 6 : 5;
+          ctx.fillStyle = gc.dressMain;
+          ctx.beginPath();
+          ctx.ellipse(-7 + legSwing, -3, 6.5, 4, 0, 0, Math.PI * 2);
+          ctx.ellipse(7 - legSwing, -3, 6.5, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Dress
+          const dressFlare = g.onGround ? 0 : 5;
+          ctx.fillStyle = gc.dressMain;
+          ctx.strokeStyle = '#a82c6e';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(-10, -28);
+          ctx.lineTo(10, -28);
+          ctx.lineTo(22 + dressFlare, -5);
+          ctx.quadraticCurveTo(0, 1, -22 - dressFlare, -5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Dress frill highlight
+          ctx.fillStyle = gc.dressLight;
+          ctx.beginPath();
+          ctx.moveTo(-13, -16);
+          ctx.quadraticCurveTo(0, -11, 13, -16);
+          ctx.lineTo(19 + dressFlare * 0.7, -6);
+          ctx.quadraticCurveTo(0, -1, -19 - dressFlare * 0.7, -6);
+          ctx.closePath();
+          ctx.fill();
+
+          // Arms
+          ctx.strokeStyle = '#ffe2c9';
+          ctx.lineWidth = 6.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-10, -24);
+          ctx.lineTo(-20, g.onGround ? -17 : -32);
+          ctx.moveTo(10, -24);
+          ctx.lineTo(21, g.onGround ? -20 : -35);
+          ctx.stroke();
+
+          // Head
+          ctx.fillStyle = '#ffe6d2';
+          ctx.strokeStyle = '#a86018';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, -42, 16.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Bangs
+          ctx.fillStyle = '#ffd166';
+          ctx.beginPath();
+          ctx.arc(0, -44, 16.5, Math.PI * 1.05, Math.PI * 1.95);
+          ctx.quadraticCurveTo(8, -46, 0, -43);
+          ctx.quadraticCurveTo(-8, -46, -16, -44);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Eyes & smile
+          ctx.fillStyle = '#5c2d4a';
+          ctx.beginPath();
+          ctx.arc(-4.5, -39, 2.7, 0, Math.PI * 2);
+          ctx.arc(6.5, -39, 2.7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-5.3, -40, 1.1, 0, Math.PI * 2);
+          ctx.arc(5.7, -40, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+          // Cheeks
+          ctx.fillStyle = 'rgba(255, 130, 175, 0.65)';
+          ctx.beginPath();
+          ctx.ellipse(-9, -35, 3, 1.8, 0, 0, Math.PI * 2);
+          ctx.ellipse(10, -35, 3, 1.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Smile
+          ctx.strokeStyle = '#c23b68';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(1.5, -35.5, 3.8, 0.15, Math.PI - 0.15);
+          ctx.stroke();
+
+          // Tiara
+          ctx.fillStyle = '#ffe066';
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(-10, -56);
+          ctx.lineTo(-7, -65);
+          ctx.lineTo(-2, -60);
+          ctx.lineTo(0, -68);
+          ctx.lineTo(2, -60);
+          ctx.lineTo(7, -65);
+          ctx.lineTo(10, -56);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Rescue magic bubble overlay
+          if (g.bubbleTimer > 0) {
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.38)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.arc(0, -30, 42, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        }
       }
 
       // Draw Particles
@@ -968,20 +1161,23 @@ export function PlatformerToy({
             }
           }}
           onPointerMove={(e) => {
-            if (!movePointersRef.current.has(e.pointerId)) return;
-            const dir = resolveDpadDir(e.clientX);
-            if (dir) {
+            const prevDir = movePointersRef.current.get(e.pointerId);
+            if (!prevDir) return;
+            const dir = resolveHeldDpadDir(e.clientX);
+            if (dir && dir !== prevDir) {
               movePointersRef.current.set(e.pointerId, dir);
-            } else {
-              movePointersRef.current.delete(e.pointerId);
+              syncMovePointers();
             }
-            syncMovePointers();
           }}
           onPointerUp={(e) => {
             movePointersRef.current.delete(e.pointerId);
             syncMovePointers();
           }}
           onPointerCancel={(e) => {
+            movePointersRef.current.delete(e.pointerId);
+            syncMovePointers();
+          }}
+          onLostPointerCapture={(e) => {
             movePointersRef.current.delete(e.pointerId);
             syncMovePointers();
           }}
@@ -1067,9 +1263,24 @@ export function PlatformerToy({
       {clearInfo && (
         <div className="modal-backdrop">
           <div className="modal-card">
-            <div className="exit-modal-emoji" aria-hidden="true">
-              👑🎉✨
-            </div>
+            {clearSpriteFailed ? (
+              <div className="exit-modal-emoji" aria-hidden="true">
+                👑🎉✨
+              </div>
+            ) : (
+              <div className="clear-princess-wrap" aria-hidden="true">
+                <span className="clear-sparkle clear-sparkle-left">✨</span>
+                <span className="clear-sparkle clear-sparkle-crown">👑</span>
+                <span className="clear-sparkle clear-sparkle-right">🎉</span>
+                <img
+                  className="clear-princess-sprite"
+                  src="./sprites/princess-happy.png"
+                  alt=""
+                  draggable={false}
+                  onError={() => setClearSpriteFailed(true)}
+                />
+              </div>
+            )}
             <h2 className="exit-modal-title">ステージ {currentStage.id} クリア！</h2>
             <p className="exit-modal-sub">おしろに ついたよ！すごいね！</p>
             <div className="clear-gem-summary">

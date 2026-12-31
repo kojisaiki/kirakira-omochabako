@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 export function TiaraSvg({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 180 84" className={className} aria-hidden="true">
@@ -73,7 +75,7 @@ export function AiueoCardIcon() {
   );
 }
 
-export function PrincessCardIcon() {
+function PrincessCardFallbackSvg() {
   return (
     <svg viewBox="0 0 240 210" aria-hidden="true">
       {/* Castle silhouette */}
@@ -138,6 +140,110 @@ export function PrincessCardIcon() {
         <ellipse cx="76" cy="158" rx="8" ry="5" fill="#ec4899" />
       </g>
     </svg>
+  );
+}
+
+function PrincessCardBackdropSvg() {
+  return (
+    <svg
+      viewBox="0 0 240 210"
+      aria-hidden="true"
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: 0, pointerEvents: 'none' }}
+    >
+      <defs>
+        <radialGradient id="princessCardGlow" cx="50%" cy="55%" r="50%">
+          <stop offset="0%" stopColor="#fff6fb" stopOpacity="0.95" />
+          <stop offset="55%" stopColor="#ffd6ec" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#ffd6ec" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Soft glow behind princess */}
+      <ellipse cx="120" cy="116" rx="100" ry="88" fill="url(#princessCardGlow)" />
+
+      {/* Fairytale castle (right) */}
+      <g opacity="0.78" transform="translate(150, 62)">
+        <rect x="12" y="50" width="56" height="70" rx="5" fill="#ffe8f5" stroke="#e89cc8" strokeWidth="3" />
+        <rect x="27" y="26" width="26" height="36" fill="#ffe8f5" stroke="#e89cc8" strokeWidth="3" />
+        <rect x="0" y="40" width="18" height="40" fill="#fff0f8" stroke="#e89cc8" strokeWidth="3" />
+        <rect x="62" y="40" width="18" height="40" fill="#fff0f8" stroke="#e89cc8" strokeWidth="3" />
+        <polygon points="40,0 23,30 57,30" fill="#ff8ec7" />
+        <polygon points="9,18 -3,44 21,44" fill="#c084fc" />
+        <polygon points="71,18 59,44 83,44" fill="#c084fc" />
+        <line x1="40" y1="0" x2="40" y2="-10" stroke="#e89cc8" strokeWidth="2" />
+        <polygon points="40,-10 52,-6 40,-2" fill="#ffe066" />
+        <rect x="33" y="94" width="14" height="26" rx="7" fill="#f472b6" />
+        <circle cx="40" cy="44" r="5" fill="#bae6fd" stroke="#e89cc8" strokeWidth="2" />
+      </g>
+
+      {/* Little tower (left) */}
+      <g opacity="0.6" transform="translate(10, 104)">
+        <rect x="6" y="20" width="26" height="56" rx="4" fill="#fff0f8" stroke="#e89cc8" strokeWidth="3" />
+        <polygon points="19,-2 2,24 36,24" fill="#c084fc" />
+        <rect x="14" y="40" width="10" height="14" rx="5" fill="#f9a8d4" />
+      </g>
+
+      {/* Floating gems */}
+      <polygon points="40,46 54,60 40,74 26,60" fill="#7dd3fc" stroke="#ffffff" strokeWidth="3" />
+      <polygon points="40,52 47,60 40,60 33,60" fill="#e0f2fe" opacity="0.8" />
+      <polygon points="186,22 198,34 186,46 174,34" fill="#f472b6" stroke="#ffffff" strokeWidth="3" />
+      <polygon points="212,150 222,160 212,170 202,160" fill="#c4b5fd" stroke="#ffffff" strokeWidth="2.5" />
+
+      {/* Stars & sparkles */}
+      <text x="204" y="72" fontSize="22" fill="#ffe066">★</text>
+      <text x="18" y="34" fontSize="18" fill="#ffe066">✦</text>
+      <text x="62" y="28" fontSize="14" fill="#ffffff">✦</text>
+      <text x="150" y="30" fontSize="13" fill="#ffffff">★</text>
+      <text x="22" y="186" fontSize="16" fill="#ffd1e8">✦</text>
+      <circle cx="96" cy="22" r="2.5" fill="#ffffff" />
+      <circle cx="226" cy="118" r="2.5" fill="#fff6c2" />
+      <circle cx="70" cy="186" r="2" fill="#ffffff" />
+
+      {/* Ground glow */}
+      <ellipse cx="120" cy="196" rx="70" ry="8" fill="#f9a8d4" opacity="0.35" />
+    </svg>
+  );
+}
+
+export function PrincessCardIcon() {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (imgFailed) {
+    return <PrincessCardFallbackSvg />;
+  }
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        maxHeight: '220px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <PrincessCardBackdropSvg />
+      <img
+        src="./sprites/princess-idle.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        onError={() => setImgFailed(true)}
+        style={{
+          position: 'relative',
+          zIndex: 1,
+          maxHeight: '220px',
+          maxWidth: '100%',
+          height: '100%',
+          objectFit: 'contain',
+          filter: 'drop-shadow(0 8px 14px rgba(130, 55, 115, 0.28))',
+          pointerEvents: 'none',
+          userSelect: 'none',
+        }}
+      />
+    </div>
   );
 }
 

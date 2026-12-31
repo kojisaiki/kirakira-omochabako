@@ -28,9 +28,6 @@ export function App() {
   const [parentHoldRatio, setParentHoldRatio] = useState(0);
   const [timerRemainingSec, setTimerRemainingSec] = useState<number | null>(null);
   const [isSleeping, setIsSleeping] = useState(false);
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
 
   const holdRafRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
@@ -51,18 +48,6 @@ export function App() {
     applyThemeToDocument(saveData.themeId);
     soundEngine.setVolume(saveData.volume);
   }, [saveData.themeId, saveData.volume]);
-
-  // Track online/offline status
-  useEffect(() => {
-    const on = () => setIsOnline(true);
-    const off = () => setIsOnline(false);
-    window.addEventListener('online', on);
-    window.addEventListener('offline', off);
-    return () => {
-      window.removeEventListener('online', on);
-      window.removeEventListener('offline', off);
-    };
-  }, []);
 
   // Sleep timer countdown
   useEffect(() => {
@@ -232,10 +217,6 @@ export function App() {
               </button>
             ))}
           </section>
-
-          <footer className="offline-badge">
-            {isOnline ? '✨ オフラインでも あそべる PWA' : '✈️ オフラインモードで あそんでいます'}
-          </footer>
         </main>
       ) : activeToy === 'aiueo' ? (
         <AiueoToy

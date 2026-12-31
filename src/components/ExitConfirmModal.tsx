@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { soundEngine } from '../core/audio';
 
 interface ExitConfirmModalProps {
@@ -7,6 +8,7 @@ interface ExitConfirmModalProps {
 }
 
 export function ExitConfirmModal({ toyName, onCancel, onConfirm }: ExitConfirmModalProps) {
+  const [imgFailed, setImgFailed] = useState(false);
   return (
     <div
       className="modal-backdrop"
@@ -16,9 +18,17 @@ export function ExitConfirmModal({ toyName, onCancel, onConfirm }: ExitConfirmMo
       onClick={onCancel}
     >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <div className="exit-modal-emoji" aria-hidden="true">
-          🏠✨
-        </div>
+        {imgFailed ? (
+          <div className="exit-modal-emoji" aria-hidden="true">🏠✨</div>
+        ) : <div aria-hidden="true" style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
+          <img
+            src="./sprites/princess-idle.png"
+            alt=""
+            draggable={false}
+            onError={() => setImgFailed(true)}
+            style={{ height: 108, width: 'auto', objectFit: 'contain', filter: 'drop-shadow(0 6px 12px rgba(175, 80, 155, 0.25))', pointerEvents: 'none', userSelect: 'none' }}
+          />
+        </div>}
         <h2 id="exit-modal-title" className="exit-modal-title">
           おへやに もどる？
         </h2>

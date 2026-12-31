@@ -20,6 +20,7 @@ export function AiueoToy({ favorites, onSaveFavorites, onRequestExit }: AiueoToy
   const [isPlaying, setIsPlaying] = useState(false);
   const [flashingChar, setFlashingChar] = useState<string | null>(null);
   const [showFavorites, setShowFavorites] = useState(false);
+  const [princessImgError, setPrincessImgError] = useState(false);
   const flashTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export function AiueoToy({ favorites, onSaveFavorites, onRequestExit }: AiueoToy
     soundEngine.unlock();
     const pitch = 520 + (9 - colIdx) * 24 + (4 - rowIdx) * 18;
     speechEngine.speakChar(char, pitch);
+    setIsPlaying(false);
 
     setFlashingChar(char);
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -51,14 +53,12 @@ export function AiueoToy({ favorites, onSaveFavorites, onRequestExit }: AiueoToy
 
   const handleToggleRecord = () => {
     soundEngine.playPop(isRecording ? 520 : 780);
-    setIsRecording((prev) => {
-      const next = !prev;
-      if (next && wordChars.join('') === 'ぷりんせす') {
-        // Clear initial sample word automatically when user starts recording fresh
-        setWordChars([]);
-      }
-      return next;
-    });
+    const next = !isRecording;
+    setIsRecording(next);
+    if (next && wordChars.join('') === 'ぷりんせす') {
+      // Clear initial sample word automatically when user starts recording fresh
+      setWordChars([]);
+    }
   };
 
   const handlePlayWord = () => {
@@ -110,6 +110,17 @@ export function AiueoToy({ favorites, onSaveFavorites, onRequestExit }: AiueoToy
 
   return (
     <div className="aiueo-root">
+      {isPlaying && (
+        <div className="aiueo-princess-sticker" aria-hidden="true">
+          {princessImgError ? (
+            <span className="aiueo-princess-fallback">👑</span>
+          ) : (
+            <img src="./sprites/princess-happy.png" alt="" draggable={false} onError={() => setPrincessImgError(true)} />
+          )}
+          <span className="aiueo-princess-note">♪</span>
+          <span className="aiueo-princess-sparkle">✨</span>
+        </div>
+      )}
       {/* Top Bar */}
       <div className="aiueo-topbar">
         <HomeButton onClick={onRequestExit} />

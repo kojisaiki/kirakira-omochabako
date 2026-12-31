@@ -176,3 +176,87 @@
   color: var(--text-main);
   margin-bottom: 20px;
 }
+
+/* Stage Clear happy princess sprite */
+.clear-princess-wrap {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 140px;
+  margin: -6px auto 6px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.clear-princess-sprite {
+  height: 130px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 12px rgba(130, 55, 115, 0.3)) drop-shadow(0 0 10px rgba(255, 230, 120, 0.45));
+  transform-origin: 50% 100%;
+  animation: clear-princess-bounce 0.84s ease-in-out infinite;
+  -webkit-user-drag: none;
+}
+
+.clear-sparkle {
+  position: absolute;
+  font-size: 28px;
+  line-height: 1;
+  animation: clear-sparkle-twinkle 1.6s ease-in-out infinite;
+}
+
+.clear-sparkle-left {
+  left: calc(50% - 98px);
+  top: 26px;
+}
+
+.clear-sparkle-right {
+  right: calc(50% - 98px);
+  top: 34px;
+  animation-delay: 0.5s;
+}
+
+.clear-sparkle-crown {
+  left: 50%;
+  top: -14px;
+  font-size: 24px;
+  margin-left: -12px;
+  animation-delay: 0.25s;
+}
+
+@keyframes clear-princess-bounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.06, 0.94);
+  }
+  18% {
+    transform: translateY(-6px) scale(0.97, 1.04);
+  }
+  50% {
+    transform: translateY(-16px) scale(0.98, 1.03);
+  }
+  82% {
+    transform: translateY(-4px) scale(1.01, 0.99);
+  }
+}
+
+@keyframes clear-sparkle-twinkle {
+  0%,
+  100% {
+    transform: scale(0.85) rotate(-8deg);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.15) rotate(8deg);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clear-princess-sprite,
+  .clear-sparkle {
+    animation: none;
+  }
+}
