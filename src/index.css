@@ -41,6 +41,7 @@ body,
   color: var(--text-main);
   background: var(--bg-gradient);
   touch-action: manipulation;
+  overscroll-behavior: none;
 }
 
 button {
@@ -260,6 +261,7 @@ button {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(14px, 2.5vw, 28px);
   align-items: center;
+  align-content: center;
   align-content: safe center;
   padding: clamp(18px, 3vh, 32px) 6px;
 }
@@ -647,6 +649,7 @@ button {
   .toy-cards-grid {
     grid-template-columns: 1fr;
     overflow-y: auto;
+    align-content: start;
     align-content: safe center;
   }
 

@@ -20,6 +20,15 @@ import { PianoToy } from './toys/piano/PianoToy';
 import { PlatformerToy } from './toys/platformer/PlatformerToy';
 import { TOY_REGISTRY } from './toys/registry';
 
+/** Push a guard history entry so OS Back / edge back-swipe lands on it instead of leaving the app. */
+function pushHistoryGuard(tag: 'boot' | 'armed' | 'pop') {
+  try {
+    window.history.pushState({ kirakiraGuard: tag }, '');
+  } catch {
+    // History API unavailable (e.g. sandboxed iframe) — ignore safely.
+  }
+}
+
 export function App() {
   const [saveData, setSaveData] = useState<AppSaveData>(() => loadInitialSync());
   const [activeToy, setActiveToy] = useState<ToyId | null>(null);
@@ -31,6 +40,81 @@ export function App() {
 
   const holdRafRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
+
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(
+    () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
+  );
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    // typeof check: DOM typings claim requestFullscreen always exists, but older iPad Safari lacks it
+    Boolean(typeof document.documentElement.requestFullscreen === 'function' && document.fullscreenEnabled);
+
+  // Latest navigation state for the (once-registered) popstate listener
+  const navStateRef = useRef({ activeToy, showExitConfirm, showParentMenu, isSleeping });
+  useEffect(() => {
+    navStateRef.current = { activeToy, showExitConfirm, showParentMenu, isSleeping };
+  }, [activeToy, showExitConfirm, showParentMenu, isSleeping]);
+
+  // OS Back button / edge back-swipe guard (History API trap)
+  useEffect(() => {
+    pushHistoryGuard('boot');
+    const handlePopState = () => {
+      const nav = navStateRef.current;
+      if (nav.isSleeping) {
+        // Back must not bypass the sleep overlay
+      } else if (nav.showParentMenu) {
+        setShowParentMenu(false);
+      } else if (nav.showExitConfirm) {
+        // Keep the exit confirm open; don't leave the app
+      } else if (nav.activeToy !== null) {
+        // Ask "おへやに もどる？" instead of closing the PWA
+        setShowExitConfirm(true);
+      }
+      // Always re-push so repeated Back presses stay guarded (also reduces accidental exit on Home)
+      pushHistoryGuard('pop');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Re-arm the guard whenever entering a toy
+  useEffect(() => {
+    // Only push when the current entry isn't already an armed guard, so repeatedly opening toys
+    // doesn't grow the history stack without bound.
+    if (
+      activeToy !== null &&
+      (window.history.state as { kirakiraGuard?: string } | null)?.kirakiraGuard !== 'armed'
+    ) {
+      pushHistoryGuard('armed');
+    }
+  }, [activeToy]);
+
+  // Track fullscreen state
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    try {
+      if (Boolean(document.fullscreenElement)) {
+        void document.exitFullscreen().catch(() => {
+          /* ignore */
+        });
+      } else if (canFullscreen) {
+        void document.documentElement.requestFullscreen().catch(() => {
+          /* ignore — e.g. not triggered by user gesture */
+        });
+      }
+    } catch {
+      // Older engines may throw synchronously — ignore.
+    }
+  }, [canFullscreen]);
 
   // Hydrate from IndexedDB & request persistent storage
   useEffect(() => {
@@ -269,6 +353,9 @@ export function App() {
             setSaveData(fresh);
             void persistSaveData(fresh);
           }}
+          isFullscreen={isFullscreen}
+          canFullscreen={canFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
           onClose={() => setShowParentMenu(false)}
         />
       )}

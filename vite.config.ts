@@ -17,7 +17,7 @@ export default defineConfig({
         description: 'オフラインでもあそべる！3〜5さい向けのキラキラおもちゃばこPWA',
         theme_color: '#ff9ad5',
         background_color: '#ffe8f6',
-        display: 'standalone',
+        display: 'fullscreen',
         orientation: 'landscape',
         start_url: './',
         scope: './',

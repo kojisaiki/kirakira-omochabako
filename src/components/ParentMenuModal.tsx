@@ -13,6 +13,9 @@ interface ParentMenuModalProps {
   onSetTimerMinutes: (minutes: number | null) => void;
   onImportData: (data: AppSaveData) => void;
   onResetAll: () => void;
+  isFullscreen: boolean;
+  canFullscreen: boolean;
+  onToggleFullscreen: () => void;
   onClose: () => void;
 }
 
@@ -33,6 +36,9 @@ export function ParentMenuModal({
   onSetTimerMinutes,
   onImportData,
   onResetAll,
+  isFullscreen,
+  canFullscreen,
+  onToggleFullscreen,
   onClose,
 }: ParentMenuModalProps) {
   const [feedback, setFeedback] = useState<string>('');
@@ -154,6 +160,31 @@ export function ParentMenuModal({
                 {opt.label}
               </button>
             ))}
+          </div>
+        </div>
+
+        <div className="parent-section">
+          <h3>🔒 ぜんがめん ＆ ごそうさ ぼうし</h3>
+          <button
+            type="button"
+            className="parent-action-btn"
+            disabled={!canFullscreen}
+            aria-pressed={isFullscreen}
+            style={!canFullscreen ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+            onClick={() => {
+              soundEngine.playPop(700);
+              onToggleFullscreen();
+            }}
+          >
+            {isFullscreen ? '↩ ぜんがめん を かいじょ' : '⛶ ぜんがめん にする（OSバーを かくす）'}
+          </button>
+          {!canFullscreen && (
+            <div className="status-note">
+              このブラウザ／端末では ぜんがめん が つかえません（ホーム画面に追加したPWAで おためしください）。
+            </div>
+          )}
+          <div className="status-note">
+            💡 タブレットの「アプリの固定（Android）」／「アクセスガイド（iPad）」と くみあわせると かんぜんロックに なります。
           </div>
         </div>
 
